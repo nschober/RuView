@@ -55,7 +55,7 @@ flowchart LR
 - Interference, furniture changes, doors, temperature, and device gain drift can change amplitudes. Control trials and a separate quality score are necessary.
 - The radio and ESP32 boards are physically unverified for this fork during this documentation pass.
 
-Next: smoke-test the UART adapter and offline replay path against actual saved CSI, then run E001 with the user present. A RuView deployment using its native firmware requires supported S3/C6 nodes; buying those is not required to test this amplitude-only adapter.
+Next: power the registered sender (`4c:c3:82:28:3a:40`) while leaving the receiver (`4c:c3:82:15:79:5c`) connected, confirm both device metadata records and fresh CSI frames, then run E001. A RuView deployment using its native firmware requires supported S3/C6 nodes; buying those is not required to test this amplitude-only adapter.
 
 ## Tool usage
 
@@ -97,3 +97,37 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Damage:** none. **Data:** no raw physical recordings created.
 - **Interpretation/limits:** parser and code path execute as intended for this fixture. No serial port, actual firmware output, empty-room noise, packet-loss control, human movement, or baseline comparison was exercised. The score is a normalized heuristic, not probability or localization.
 - **Next action:** run against an actual saved CSI JSONL capture, then execute NF-RV-E001 using randomized empty/still/walking/network-traffic trials with held-out evaluation.
+
+### NF-RV-SW-002 — align input validation and avoid opening reset pulse
+
+- **Date:** 2026-12-28; exact local time not recorded.
+- **State:** completed software review and smoke check; no serial device opened.
+- **Objective:** match `parse_frame` validation to the actual NousFlux receiver's `decode_receiver` schema and avoid toggling ESP32 auto-reset lines while opening the serial port.
+- **Changes:** require 12-character lowercase receiver/AP MAC strings, channel 1–14, nonnegative integer sequence/timestamp, bounded integer RSSI/noise, 48 finite amplitude values in 0–256, and at least one nonzero bin. Reject JSON booleans where integer/numeric values are expected. Configure DTR/RTS low before opening and request an exclusive serial port, matching the existing NousFlux receiver opener.
+- **Exact verification:** `python3 -m py_compile tools/classic_esp32_amplitude_capture.py`; then a Python import-level check validated one valid frame, rejected invalid channel/MAC/boolean sequence/boolean amplitude/out-of-range amplitude/all-zero vector, calibrated on 20 constant records, and detected an 8-bin changed test vector; `git diff --check` passed.
+- **Results/limits:** all software checks passed. No physical UART was opened; no human movement result was produced. Exclusive serial opening is Linux/POSIX-oriented and is the immediate target here.
+- **Next:** attempt capture only after the existing service releases the receiver UART; confirm that the visible port is the CSI receiver by observing its JSON stream.
+
+### NF-RV-HW-001 — live receiver stream check; no CSI packets
+
+- **Date/time:** 2026-12-28 14:49 UTC (from host timestamp in the capture).
+- **State:** attempted physical serial check; receiver firmware identity confirmed; no movement or CSI trial completed.
+- **Objective/hypothesis:** determine whether the single visible UART was emitting CSI JSON that the adapter can capture.
+- **Hardware:** `/dev/ttyUSB0`, enumerated USB-UART board; serial metadata identified receiver MAC `4cc38215795c`, channel 6. No second ttyUSB/ttyACM device was present at test time. The radio sender's power state is unknown.
+- **Firmware:** stream identified itself as `nousflux-csi-v1`, role `receiver`; exact firmware binary hash was not re-read during this check.
+- **Procedure/command:** stopped `verdant-radar-web.service`, ran `timeout 8s python3 tools/classic_esp32_amplitude_capture.py --port /dev/ttyUSB0 --baud 115200 --label live-idle-smoke --output /tmp/ruview-classic-csi-smoke.jsonl`, then restarted the service. Service reported active after restart.
+- **Predetermined criterion:** observe at least one valid 48-bin CSI JSON line during the 8-second receiver check.
+- **Observed:** 35 serial lines were captured, including ESP-IDF boot text and `META,protocol=nousflux-csi-v1,role=receiver,channel=6,mac=4cc38215795c`. Valid CSI frames: 0. No motion was attempted. The first observed boot line includes `POWERON_RESET`; the cause and whether the serial open contributed are undetermined.
+- **Artifact:** [`captures/NF-RV-HW-001-receiver-no-csi.jsonl`](../captures/NF-RV-HW-001-receiver-no-csi.jsonl).
+- **Interpretation:** the connected device is the receiver expected by the firmware. The single-link sensor cannot run until it receives probe packets from the matching sender MAC. This is a missing radio input, not a parser or display result. One brief capture cannot prove sender absence if it was powered independently or was out of range.
+- **Damage:** none observed. Dashboard service was restored and is active.
+- **Next action:** power the registered sender board. The running dashboard now displays a receiver-specific “waiting for its probe sender” explanation. Confirm the sender META record and CSI count advance before any movement test.
+
+### NF-RV-SW-003 — serial timeout handling and receiver metadata
+
+- **Date:** 2026-12-28; software change after NF-RV-HW-001.
+- **State:** implemented; syntax and diff checks run. Physical retest pending sender power.
+- **Finding:** the first CLI version treated pyserial's empty read after a one-second timeout as EOF, so it returned before later CSI could arrive. The live attempt also showed receiver startup metadata but the CLI classified it as generic unparsed text.
+- **Change:** serial reader now remains open through empty timeouts, periodically prints a waiting state, writes raw unparsed serial lines to its output for diagnosis, and recognizes the NousFlux receiver/sender META record without counting it as CSI.
+- **Verification:** Python compile; parser/metadata and changed-vector in-memory smoke checks; `git diff --check`. No movement or CSI frame was available to validate the physical scoring behavior.
+- **Next:** after the sender is powered, capture until the receiver reports valid CSI, then compare movement against empty and traffic controls.
