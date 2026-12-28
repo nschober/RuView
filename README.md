@@ -4,6 +4,17 @@
 
 The original ESP32-D0WD-V3 is not a supported target for RuView's current ESP32 CSI firmware. For an experimental pair already emitting NousFlux's 48-bin amplitude JSON, this branch includes a separate serial recorder and amplitude-only scoring tool: [`tools/classic_esp32_amplitude_capture.py`](tools/classic_esp32_amplitude_capture.py). It preserves raw vectors and reports stream quality separately. It does not convert them into ADR-018 I/Q, infer phase, or claim room localization. Scope, setup, and the first controlled experiment are documented in [`docs/classic-esp32-colocated-pair.md`](docs/classic-esp32-colocated-pair.md).
 
+The fork also includes a small live RuView-style lab panel served by [`tools/classic_esp32_dashboard.py`](tools/classic_esp32_dashboard.py). It uses the RuView fork's standalone `ui/classic-esp32.html`, captures raw records, and offers empty-baseline calibration. It remains separate from the main RuView pose/vitals classifiers because the classic ESP32 stream has no phase.
+
+```sh
+python3 -m pip install pyserial
+python3 tools/classic_esp32_dashboard.py \
+  --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 \
+  --record captures/ruview-classic-live.jsonl
+```
+
+Open `http://<Pi-address>:8766/`. Only one process can own the receiver serial port at a time; stop any other radar service that already has it open. `0.0.0.0` exposes the unauthenticated research panel on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
+
 <p align="center">
   <a href="https://cognitum.one/seed">
     <img src="assets/ruview-hero-h3-v3.gif" alt="RuView - WiFi DensePose — animated visualization of real-time pose estimation, breathing, and heart-rate sensing through WiFi" width="100%">

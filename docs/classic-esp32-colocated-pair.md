@@ -1,6 +1,8 @@
 # Classic ESP32 colocated-pair adapter (preliminary)
 
-**Status:** preliminary host-side capture/scoring tool implemented; physical movement validation is not complete. This is not RuView firmware support for the original ESP32.
+**Status:** RuView-fork live lab panel and raw capture path implemented; movement validation is not complete. This is not RuView firmware support for the original ESP32.
+
+**Current status (2026-12-28):** two classic ESP32 nodes are attached and the panel is receiving their 48-bin amplitude CSI stream at about 40 frames/s. The panel is at `http://<Pi-address>:8766/`. The measured link RSSI is about -3 dBm, so quality is marked degraded pending a spacing test. No empty baseline or controlled movement evaluation has been recorded; the detector remains uncalibrated and no automatic direction decision is enabled.
 
 ## Scope and hardware facts
 
@@ -55,7 +57,7 @@ flowchart LR
 - Interference, furniture changes, doors, temperature, and device gain drift can change amplitudes. Control trials and a separate quality score are necessary.
 - The radio and ESP32 boards are physically unverified for this fork during this documentation pass.
 
-Next: power the registered sender (`4c:c3:82:28:3a:40`) while leaving the receiver (`4c:c3:82:15:79:5c`) connected, confirm both device metadata records and fresh CSI frames, then run E001. A RuView deployment using its native firmware requires supported S3/C6 nodes; buying those is not required to test this amplitude-only adapter.
+Original next step (superseded by the dated log entries below): power the registered sender (`4c:c3:82:28:3a:40`) while leaving the receiver (`4c:c3:82:15:79:5c`) connected, confirm both device metadata records and fresh CSI frames, then run E001. A RuView deployment using its native firmware requires supported S3/C6 nodes; buying those is not required to test this amplitude-only adapter.
 
 ## Tool usage
 
@@ -77,6 +79,22 @@ python3 tools/classic_esp32_amplitude_capture.py \
 ```
 
 The output is append-only JSONL. `raw` contains the validated original frame; `analysis` contains calibration/quality/motion fields. The default score threshold and warmup are exploratory parameters, not validated settings. Use the identical recordings for baseline and candidate comparisons and split whole trials before tuning. Do not infer room direction or location from the score.
+
+## RuView-fork live application
+
+Run the dedicated panel from the repository root:
+
+```sh
+python3 tools/classic_esp32_dashboard.py \
+  --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 \
+  --record captures/ruview-classic-live.jsonl
+```
+
+The HTML panel is `ui/classic-esp32.html`. It reads the serial receiver directly and displays link quality, 48-bin amplitude summaries, a separately calibrated change score, frame rate, packet metadata, and the high-receive-level warning. The receiver UART is exclusive: stop the existing `verdant-radar-web.service` before launching this side app, and start it again only after exiting the RuView panel. Use `--bind 127.0.0.1` to keep the unauthenticated research panel off the LAN.
+
+Press **CALIBRATE EMPTY** while the monitored scene is still. The prototype collects 120 measured frames (about three seconds at the observed rate) and sets a robust per-bin median/MAD baseline. Each frame counts bins whose absolute residual exceeds 3.5 robust scales; five or more marks a raw candidate, and three of the most recent five frames are required for the displayed candidate. The displayed 0–100 index is normalized breadth of changed bins; it is not a calibrated probability. The baseline is held during candidates and only moves slowly on non-candidate frames. A stale or low-rate stream is marked unavailable/degraded separately from motion.
+
+The panel uses the RuView fork as its source repository and visual integration point, but deliberately does not call the main ADR-018 complex-I/Q, pose, or vitals path. A Python host sidecar was chosen for this first runnable prototype because the local Pi had no Cargo toolchain and the RuView workspace checkout was missing initialized submodules; the first `cargo check` stopped at the missing `vendor/rufield/crates/rufield-adapters/Cargo.toml`. The sidecar uses `pyserial` and the exact live JSON schema; it is not a claim that RuView's standard ESP32 firmware supports D0WD-V3.
 
 ## Attribution
 
@@ -141,3 +159,52 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Verification:** `python3 -m pytest -q tests/test_recon_health.py` returned 7 passed. Restarted `verdant-radar-web.service`; it is active. A GET to `http://127.0.0.1:8765/api/state` returned receiver role `4cc38215795c`, channel 6, `frames: 0`, and the explicit wait reason.
 - **Limit:** this is device/stream health, not detection. The dashboard still has no CSI movement input until the sender transmits.
 - **Next:** power/attach the sender, then confirm its META record and CSI arrival in the dashboard before attempting a movement trial.
+
+### NF-RV-HW-002 — end-to-end amplitude stream capture
+
+- **Date/time:** 2026-12-28 14:59 UTC to approximately 15:00 UTC.
+- **State:** completed live data-path smoke test; exploratory and uncontrolled; no movement result.
+- **Objective/hypothesis:** with both existing ESP32 boards powered, determine whether the side-fork host can parse and retain receiver CSI frames.
+- **Setup:** receiver `4cc38215795c` on `/dev/ttyUSB0`, sender `4cc382283a40` on `/dev/ttyUSB1`, both reporting protocol `nousflux-csi-v1`, fixed channel 6. The existing radar service was stopped during the exclusive port read and restored afterward; `systemctl is-active` returned `active`.
+- **Exact command:** `timeout 8s python3 tools/classic_esp32_amplitude_capture.py --port /dev/ttyUSB0 --baud 115200 --label exploratory-uncontrolled-live --output captures/NF-RV-HW-002-live-csi-smoke.jsonl`.
+- **Criteria:** pass the data-path check if the host accepts consecutive 48-bin frames with progressing receiver records; this is not a motion criterion.
+- **Measured result:** 285 valid frames in the capture, about 40 frames/s. RSSI range -4 to -3 dBm, median -3 dBm; noise floor -96 dBm. Mean of the 48 reported amplitude values ranged 55.27–69.42 raw units (median 63.10). Adjacent-frame mean absolute amplitude difference median 7.51 raw units, 95th percentile 11.94. All 285 vectors differed. These are link measurements; the scene was not controlled or labeled.
+- **Artifacts:** raw enriched capture `captures/NF-RV-HW-002-live-csi-smoke.jsonl`; reproducible plot source `tools/plot_amplitude_capture.py`; measured plots `captures/NF-RV-HW-002-live-csi-smoke.png` and `.svg`.
+- **Unexpected observation:** receiver RSSI was extremely high at -3 dBm while the boards are colocated. This is measured, not proof of ADC clipping. The application flags a strong-link placement concern; a separation/orientation test is needed to determine whether multipath sensitivity improves.
+- **Interpretation:** host ingestion works at a useful frame rate. Distinct vectors alone do not show human movement. No empty-room, walking, interference, or held-out comparison occurred.
+- **Next:** deploy/launch the RuView-fork panel and make a labeled empty calibration, then run walking and controls at fixed placement. Separately increase board spacing as a controlled factor after baseline trials.
+
+### NF-RV-SW-005 — dedicated RuView-fork panel implementation
+
+- **Date:** 2026-12-28; exact local time not recorded.
+- **State:** implemented in source, software-smoke checked; live panel launch still pending.
+- **Design decision:** keep the measurement in a distinct amplitude-only path with a dedicated lab page and raw recording. Do not place values into `CsiFrame` I/Q or label them as ADR-018, phase, room position, or pose.
+- **Files:** `tools/classic_esp32_dashboard.py`, `tools/classic_esp32_amplitude_capture.py`, `ui/classic-esp32.html`, `tools/plot_amplitude_capture.py`.
+- **Software checks:** Python bytecode compile, 120-frame synthetic quiet baseline completion, one changed-vector scoring path, metadata parsing, and `git diff --check` passed. These are code checks, not physical classifier validation.
+- **Toolchain limitation:** Kali's `cargo` and `rustc` were absent. After installing them, `cargo check -p wifi-densepose-sensing-server --bin ruview-classic-esp32` could not load the RuView workspace because `vendor/rufield` submodule content was not initialized. The local filesystem had 293 MB free, so initializing the large workspace dependencies was not attempted. The abandoned Rust-binary draft was removed; a standalone Python sidecar was selected for the runnable prototype. RuView's original server code and licensing files were not changed.
+- **Next:** run the panel against the current hardware, calibrate only when the area is intentionally empty, and collect controlled physical trials. If the panel is adopted, package startup and host-specific install paths as a later milestone.
+
+### NF-RV-HW-003 — live RuView-fork panel with the two attached nodes
+
+- **Date/time:** 2026-12-28, 10:24–10:27 EST.
+- **State:** completed live data-path and rendering check; not a movement-detection experiment.
+- **Objective/hypothesis:** verify that the fork's separate amplitude-only panel can read the attached receiver stream, expose current signal quality and frame rate, and render the requested 1200×400 three-level control/terminal layout.
+- **Hardware and wiring:** receiver `4c:c3:82:15:79:5c` on `/dev/ttyUSB0`; sender `4c:c3:82:28:3a:40` on `/dev/ttyUSB1`; classic ESP32-D0WD-V3 boards remain mounted next to one another; fixed channel 6. Receiver USB serial is owned by the RuView-fork sidecar. No antenna, placement, or wiring change was made.
+- **Firmware/software:** existing NousFlux `nousflux-csi-v1` amplitude stream; fork branch `codex/classic-esp32-colocated-pair`; Python host sidecar `tools/classic_esp32_dashboard.py` and UI `ui/classic-esp32.html`.
+- **Procedure/commands:** `python3 -m py_compile tools/classic_esp32_dashboard.py tools/classic_esp32_amplitude_capture.py tools/plot_amplitude_capture.py`; launch `python3 tools/classic_esp32_dashboard.py --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 --record captures/ruview-classic-live.jsonl --record-max-mb 64`; query `curl -fsS http://127.0.0.1:8766/api/state`; render with `firefox --headless --window-size 1200,400 --screenshot /tmp/ruview-classic-1200x400-rev3.png http://127.0.0.1:8766/`.
+- **Predetermined data-path pass:** API reports both peer MACs and fresh frames at >=20 frames/s; HTML contains three level boards and three terminal panes; the rendered screenshot is 1200×400. Passing this does not count as movement validation.
+- **Observed result:** API returned receiver `4c:c3:82:15:79:5c`, sender `4c:c3:82:28:3a:40`, channel 6, 40.0 frames/s, calibration `not_calibrated`, receive RSSI -3 dBm, and quality `degraded` with reason `very high receive level; test greater node separation`. Screenshot visually shows the trace, one separate live strip, three level/button columns, and three bottom terminals at 1200×400.
+- **Changes during this entry:** added a true application uptime field rather than labeling frame count as uptime; removed the repeated strong-link warning that clipped the sensor terminal; saved the screenshot as `captures/NF-RV-SW-006-live-panel-1200x400.png`.
+- **Control and limitations:** no human movement, empty-room, stationary-person, network-traffic, fan/HVAC, door, or disconnect control was run. No calibration was started because the room state was not declared empty. High RSSI is a measured concern, not proof of clipping. The receiver/sender are colocated and do not provide spatial direction.
+- **Unexpected behavior:** at initial startup the UI screenshot showed “NO SIGNAL” before the receiver worker delivered frames; a later screenshot after the stream settled showed live values. This is expected startup timing, not a missing-data result.
+- **Next action:** user should move the nodes to the intended test spacing/orientation, then with the monitored area empty press one **CALIBRATE EMPTY** button. After baseline reaches `READY`, run the controlled empty/stationary/walking/traffic/restart trials in NF-RV-E001. Do not press direction buttons until a person is actually moving in the named level/direction; those presses are labels, not detector controls.
+
+### NF-RV-SW-006 — compact terminal status and screenshot verification
+
+- **Date/time:** 2026-12-28, 10:24–10:27 EST.
+- **State:** implemented and visually inspected in a real headless Firefox capture; no physical sensing performance claim.
+- **Hypothesis:** at the requested 1200×400 viewport, explicit application uptime and nonduplicated quality text will fit the terminal row without changing the three level columns or live-data bar.
+- **Change:** add `app_uptime_seconds` to `/api/state`; render uptime separately from CSI frame count; remove the duplicate “strong link” line because the quality reason already contains that warning.
+- **Evidence:** `captures/NF-RV-SW-006-live-panel-1200x400.png`; live API check returned 40 frames/s and `not_calibrated`; Python compile succeeded; `git diff --check` succeeded.
+- **Interpretation:** requested layout and live status fit the 1200×400 screenshot. Firefox startup capture can precede serial data arrival, so final visual evidence was taken after the API had accumulated fresh frames. Detector thresholds and direction classifier remain unvalidated.
+- **Next:** preserve this view and collect first labeled physical trials only after an explicit quiet calibration and a spacing check.

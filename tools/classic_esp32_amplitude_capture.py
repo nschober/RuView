@@ -74,15 +74,34 @@ def median(values: list[float]) -> float:
 class AmplitudeOnlyScorer:
     """Warm-up robust baseline, then freeze its update during candidate motion."""
 
-    def __init__(self, warmup: int = 80, threshold: float = 3.5, min_changed_bins: int = 5):
+    def __init__(self, warmup: int = 80, threshold: float = 3.5,
+                 min_changed_bins: int = 5, auto_calibrate: bool = True):
         self.warmup = warmup
         self.threshold = threshold
         self.min_changed_bins = min_changed_bins
+        self.auto_calibrate = auto_calibrate
+        self.calibrating = auto_calibrate
         self.history: collections.deque[list[float]] = collections.deque(maxlen=warmup)
         self.center: list[float] | None = None
         self.scale: list[float] | None = None
         self.last_rx = 0.0
         self.last_seq: int | None = None
+
+    def start_calibration(self) -> None:
+        self.history.clear()
+        self.center = None
+        self.scale = None
+        self.last_rx = 0.0
+        self.last_seq = None
+        self.calibrating = True
+
+    def clear_calibration(self) -> None:
+        self.history.clear()
+        self.center = None
+        self.scale = None
+        self.last_rx = 0.0
+        self.last_seq = None
+        self.calibrating = False
 
     def process(self, frame: dict, now: float) -> dict:
         gap = now - self.last_rx if self.last_rx else None
@@ -96,6 +115,11 @@ class AmplitudeOnlyScorer:
 
         amps = [float(v) for v in frame["amp"]]
         if self.center is None:
+            if not self.calibrating:
+                return {"quality": "uncalibrated", "motion_score": None,
+                        "changed_bins": None, "snr_db": snr,
+                        "sequence_gap": sequence_gap,
+                        "reason": "operator has not started empty calibration"}
             self.history.append(amps)
             if len(self.history) < self.warmup:
                 return {"quality": "calibrating", "calibration_frames": len(self.history),
@@ -103,8 +127,9 @@ class AmplitudeOnlyScorer:
                         "changed_bins": 0, "snr_db": snr, "sequence_gap": sequence_gap}
             columns = [[row[i] for row in self.history] for i in range(N_BINS)]
             self.center = [median(col) for col in columns]
-            self.scale = [max(1.0, median([abs(v - self.center[i]) for v in col]) * 1.4826)
+            self.scale = [max(2.0, median([abs(v - self.center[i]) for v in col]) * 1.4826)
                           for i, col in enumerate(columns)]
+            self.calibrating = False
             return {"quality": "ready", "calibration_frames": self.warmup,
                     "motion_score": 0.0, "changed_bins": 0, "snr_db": snr,
                     "sequence_gap": sequence_gap}
