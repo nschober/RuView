@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Capture/analyze NousFlux classic-ESP32 amplitude-only CSI JSON.
+
+This deliberately does not encode amplitudes as ADR-018 I/Q. It preserves raw
+frames and emits an experimental amplitude-only score with a quality state.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import json
+import math
+import pathlib
+import sys
+import time
+from typing import TextIO
+
+LAYOUT = "lltf20-bins2-25-v1"
+N_BINS = 48
+
+
+def parse_frame(line: str) -> dict | None:
+    try:
+        obj = json.loads(line)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(obj, dict) or obj.get("v") != 1 or obj.get("type") != "csi":
+        return None
+    if obj.get("layout") != LAYOUT:
+        return None
+    if not isinstance(obj.get("amp"), list) or len(obj["amp"]) != N_BINS:
+        return None
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in obj["amp"]):
+        return None
+    for key in ("seq", "us", "ch", "rssi", "noise"):
+        if not isinstance(obj.get(key), int):
+            return None
+    return obj
+
+
+def median(values: list[float]) -> float:
+    return float(sorted(values)[len(values) // 2]) if values else 0.0
+
+
+class AmplitudeOnlyScorer:
+    """Warm-up robust baseline, then freeze its update during candidate motion."""
+
+    def __init__(self, warmup: int = 80, threshold: float = 3.5, min_changed_bins: int = 5):
+        self.warmup = warmup
+        self.threshold = threshold
+        self.min_changed_bins = min_changed_bins
+        self.history: collections.deque[list[float]] = collections.deque(maxlen=warmup)
+        self.center: list[float] | None = None
+        self.scale: list[float] | None = None
+        self.last_rx = 0.0
+        self.last_seq: int | None = None
+
+    def process(self, frame: dict, now: float) -> dict:
+        gap = now - self.last_rx if self.last_rx else None
+        sequence_gap = (frame["seq"] - self.last_seq) & 0xFFFFFFFF if self.last_seq is not None else None
+        self.last_rx, self.last_seq = now, frame["seq"]
+        snr = frame["rssi"] - frame["noise"]
+        if snr <= 0 or (gap is not None and gap > 2.0):
+            return {"quality": "insufficient", "reason": "nonpositive SNR or stale stream",
+                    "motion_score": None, "changed_bins": 0, "snr_db": snr,
+                    "sequence_gap": sequence_gap}
+
+        amps = [float(v) for v in frame["amp"]]
+        if self.center is None:
+            self.history.append(amps)
+            if len(self.history) < self.warmup:
+                return {"quality": "calibrating", "calibration_frames": len(self.history),
+                        "calibration_required": self.warmup, "motion_score": None,
+                        "changed_bins": 0, "snr_db": snr, "sequence_gap": sequence_gap}
+            columns = [[row[i] for row in self.history] for i in range(N_BINS)]
+            self.center = [median(col) for col in columns]
+            self.scale = [max(1.0, median([abs(v - self.center[i]) for v in col]) * 1.4826)
+                          for i, col in enumerate(columns)]
+            return {"quality": "ready", "calibration_frames": self.warmup,
+                    "motion_score": 0.0, "changed_bins": 0, "snr_db": snr,
+                    "sequence_gap": sequence_gap}
+
+        assert self.scale is not None
+        z = [abs(v - c) / s for v, c, s in zip(amps, self.center, self.scale)]
+        changed = sum(v >= self.threshold for v in z)
+        # Score is a normalized breadth-of-change measure, not a probability.
+        score = 100.0 * min(1.0, changed / max(self.min_changed_bins * 2, 1))
+        motion = changed >= self.min_changed_bins
+        if not motion:
+            # Slow center adaptation only in non-candidate frames. Scale remains
+            # fixed for this run so an event cannot instantly raise its own bar.
+            alpha = 0.002
+            self.center = [c + alpha * (v - c) for v, c in zip(amps, self.center)]
+        return {"quality": "ready", "motion_candidate": motion,
+                "motion_score": round(score, 1), "changed_bins": changed,
+                "max_normalized_change": round(max(z), 2), "snr_db": snr,
+                "sequence_gap": sequence_gap,
+                "score_semantics": "heuristic normalized breadth; not probability or location"}
+
+
+def iter_lines(source: TextIO):
+    for line in source:
+        if line.strip():
+            yield line
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--port", help="USB serial device, e.g. /dev/ttyUSB1")
+    src.add_argument("--replay", type=pathlib.Path, help="Replay saved JSONL capture")
+    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--output", type=pathlib.Path, required=True,
+                    help="Append enriched records here; raw input is preserved in each record")
+    ap.add_argument("--label", default="unlabeled", help="Trial condition annotation")
+    ap.add_argument("--warmup", type=int, default=80)
+    ap.add_argument("--threshold", type=float, default=3.5)
+    ap.add_argument("--min-changed-bins", type=int, default=5)
+    args = ap.parse_args()
+    if args.warmup < 20 or args.min_changed_bins < 1:
+        ap.error("warmup must be >=20 and min-changed-bins >=1")
+
+    if args.port:
+        try:
+            import serial  # type: ignore
+        except ImportError:
+            print("Install pyserial in the chosen Python environment: python -m pip install pyserial", file=sys.stderr)
+            return 2
+        stream = serial.Serial(args.port, args.baud, timeout=1, dsrdtr=False, rtscts=False)
+        stream.dtr = False
+        stream.rts = False
+        source = (b.decode("utf-8", errors="replace") for b in iter(stream.readline, b""))
+    else:
+        stream = args.replay.open("r", encoding="utf-8")
+        source = iter_lines(stream)
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    scorer = AmplitudeOnlyScorer(args.warmup, args.threshold, args.min_changed_bins)
+    accepted = rejected = 0
+    try:
+        with args.output.open("a", encoding="utf-8", buffering=1) as out:
+            for line in source:
+                host_ns = time.time_ns()
+                frame = parse_frame(line)
+                if frame is None:
+                    rejected += 1
+                    continue
+                accepted += 1
+                record = {"record_type": "classic-esp32-amplitude-only-v1",
+                          "host_time_utc": dt.datetime.fromtimestamp(host_ns / 1e9, dt.timezone.utc).isoformat(),
+                          "host_time_ns": host_ns, "trial_label": args.label,
+                          "raw": frame, "analysis": scorer.process(frame, time.monotonic())}
+                out.write(json.dumps(record, separators=(",", ":")) + "\n")
+                a = record["analysis"]
+                print(f"{record['host_time_utc']} {a['quality']} "
+                      f"score={a.get('motion_score','—')} changed_bins={a.get('changed_bins',0)} "
+                      f"rssi={frame['rssi']}dBm snr={a.get('snr_db','—')}dB accepted={accepted} rejected={rejected}")
+    except KeyboardInterrupt:
+        print("capture stopped by operator", file=sys.stderr)
+    finally:
+        stream.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

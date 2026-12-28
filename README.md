@@ -1,5 +1,9 @@
 # π RuView
 
+## Classic ESP32 amplitude-only research adapter
+
+The original ESP32-D0WD-V3 is not a supported target for RuView's current ESP32 CSI firmware. For an experimental pair already emitting NousFlux's 48-bin amplitude JSON, this branch includes a separate serial recorder and amplitude-only scoring tool: [`tools/classic_esp32_amplitude_capture.py`](tools/classic_esp32_amplitude_capture.py). It preserves raw vectors and reports stream quality separately. It does not convert them into ADR-018 I/Q, infer phase, or claim room localization. Scope, setup, and the first controlled experiment are documented in [`docs/classic-esp32-colocated-pair.md`](docs/classic-esp32-colocated-pair.md).
+
 <p align="center">
   <a href="https://cognitum.one/seed">
     <img src="assets/ruview-hero-h3-v3.gif" alt="RuView - WiFi DensePose — animated visualization of real-time pose estimation, breathing, and heart-rate sensing through WiFi" width="100%">
