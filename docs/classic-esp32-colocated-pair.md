@@ -170,6 +170,7 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Criteria:** pass the data-path check if the host accepts consecutive 48-bin frames with progressing receiver records; this is not a motion criterion.
 - **Measured result:** 285 valid frames in the capture, about 40 frames/s. RSSI range -4 to -3 dBm, median -3 dBm; noise floor -96 dBm. Mean of the 48 reported amplitude values ranged 55.27–69.42 raw units (median 63.10). Adjacent-frame mean absolute amplitude difference median 7.51 raw units, 95th percentile 11.94. All 285 vectors differed. These are link measurements; the scene was not controlled or labeled.
 - **Artifacts:** raw enriched capture `captures/NF-RV-HW-002-live-csi-smoke.jsonl`; reproducible plot source `tools/plot_amplitude_capture.py`; measured plots `captures/NF-RV-HW-002-live-csi-smoke.png` and `.svg`.
+- **Distribution note:** raw JSONL recordings include the boards' MAC addresses. They remain on the lab Pi and are ignored by Git; the public fork contains the derived plots, method, and code, not those raw device identifiers.
 - **Unexpected observation:** receiver RSSI was extremely high at -3 dBm while the boards are colocated. This is measured, not proof of ADC clipping. The application flags a strong-link placement concern; a separation/orientation test is needed to determine whether multipath sensitivity improves.
 - **Interpretation:** host ingestion works at a useful frame rate. Distinct vectors alone do not show human movement. No empty-room, walking, interference, or held-out comparison occurred.
 - **Next:** deploy/launch the RuView-fork panel and make a labeled empty calibration, then run walking and controls at fixed placement. Separately increase board spacing as a controlled factor after baseline trials.
@@ -208,3 +209,14 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Evidence:** `captures/NF-RV-SW-006-live-panel-1200x400.png`; live API check returned 40 frames/s and `not_calibrated`; Python compile succeeded; `git diff --check` succeeded.
 - **Interpretation:** requested layout and live status fit the 1200×400 screenshot. Firefox startup capture can precede serial data arrival, so final visual evidence was taken after the API had accumulated fresh frames. Detector thresholds and direction classifier remain unvalidated.
 - **Next:** preserve this view and collect first labeled physical trials only after an explicit quiet calibration and a spacing check.
+
+### NF-RV-SW-007 — publish the RuView-based side fork
+
+- **Date/time:** 2026-12-28, 10:28 EST.
+- **State:** completed; source branch pushed to the user's GitHub fork.
+- **Repository ancestry:** fork `https://github.com/nschober/RuView`, parent `https://github.com/ruvnet/ruview`; this checkout retains `origin` as upstream and uses `fork` for the user's repository.
+- **Branch/commit:** `codex/classic-esp32-colocated-pair`, initial panel commit `2ac894d` (`Add classic ESP32 amplitude lab panel`). The branch includes the earlier amplitude adapter/diagnostic commits and this live panel, UI, plots, and logbook update.
+- **Exact command:** `git push -u fork codex/classic-esp32-colocated-pair`.
+- **Observed result:** GitHub created the branch at `https://github.com/nschober/RuView/tree/codex/classic-esp32-colocated-pair`. The first push attempt used the upstream `origin` and was rejected with HTTP 403; no upstream change was made. The fork remote was then added and the push succeeded.
+- **Data handling:** active/raw JSONL captures and manual direction labels remain local because they include device identifiers and are large; `.gitignore` records these paths. The derived, non-identifying plot and 1200×400 UI screenshot are included.
+- **Next:** make the empty-baseline and controlled physical movement recordings locally, then update this branch with test results only after measurements exist.

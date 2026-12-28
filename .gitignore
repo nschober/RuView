@@ -328,3 +328,10 @@ scripts/fal-visual-teacher/output/
 
 # Trained adaptive classifier (auto-created at runtime; #2135)
 /v2/data/adaptive_model.json
+
+# User-specific raw CSI streams and manual annotations from the classic ESP32 lab.
+# Keep them locally for analysis; they contain device identifiers and are not
+# included in the public RuView fork.
+/captures/NF-RV-HW-002-live-csi-smoke.jsonl
+/captures/ruview-classic-live.jsonl
+/captures/direction-labels.jsonl
