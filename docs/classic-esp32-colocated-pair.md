@@ -2,7 +2,7 @@
 
 **Status:** RuView-fork live lab panel and raw capture path implemented; movement validation is not complete. This is not RuView firmware support for the original ESP32.
 
-**Current status (2026-12-28):** two classic ESP32 nodes are attached and the panel is receiving their 48-bin amplitude CSI stream at about 40 frames/s. The panel is at `http://<Pi-address>:8766/`. The measured link RSSI is about -3 dBm, so quality is marked degraded pending a spacing test. No empty baseline or controlled movement evaluation has been recorded; the detector remains uncalibrated and no automatic direction decision is enabled.
+**Current status (2026-12-28, amended 12:20 EST):** the single-ESP Pi-access-point path has produced CSI from the Pi's 2.4 GHz AP at about 39–40 frames/s. This proves the data path, not movement detection. The AP-capable USB Wi-Fi adapter has since disappeared from the USB/network interfaces; the dashboard correctly reports unavailable and the sender is waiting to retry. The panel is at `http://<Pi-address>:8766/` when the Pi's host Wi-Fi is reachable. No controlled movement evaluation has been recorded; no automatic direction decision is enabled.
 
 ## Scope and hardware facts
 
@@ -27,6 +27,18 @@ flowchart LR
 ```
 
 **Drawing NF-RV-001, Rev A, 2026-12-28.** Preliminary system data-flow drawing; not an electrical or placement drawing. The actual board orientation and spacing must be documented from a photograph/measurement before build guidance is issued.
+
+```mermaid
+flowchart LR
+  U[Existing Wi-Fi uplink on Pi wlan0] --- P[Pi host]
+  P -->|64-byte UDP probe, nominal 40 Hz| A[USB Wi-Fi AP adapter / wlan1, 2.4 GHz ch 6]
+  A -. over-air Wi-Fi .-> R[One classic ESP32 receiver, CSI enabled]
+  R -->|USB serial JSON: 48 amplitude bins + RSSI| P
+  P --> C[Raw capture + quality gate + experimental motion score]
+  C --> D[Dashboard: motion or insufficient signal]
+```
+
+**Drawing NF-RV-002, Rev A, 2026-12-28.** Preliminary one-ESP data-path drawing for NF-RV-HW-004. It is not an electrical schematic or coverage drawing. Do not connect or bridge the two Wi-Fi interfaces; the existing uplink stays on `wlan0`, while the AP runs on the separate adapter. USB adapter model and its exact port must be confirmed after reconnection.
 
 ## Conservative analysis contract
 
@@ -220,3 +232,26 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Observed result:** GitHub created the branch at `https://github.com/nschober/RuView/tree/codex/classic-esp32-colocated-pair`. The first push attempt used the upstream `origin` and was rejected with HTTP 403; no upstream change was made. The fork remote was then added and the push succeeded.
 - **Data handling:** active/raw JSONL captures and manual direction labels remain local because they include device identifiers and are large; `.gitignore` records these paths. The derived, non-identifying plot and 1200×400 UI screenshot are included.
 - **Next:** make the empty-baseline and controlled physical movement recordings locally, then update this branch with test results only after measurements exist.
+
+### NF-RV-HW-004 — Pi AP to one ESP32 CSI smoke test
+
+- **Date/time:** 2026-12-28, approximately 11:58–12:12 EST.
+- **State:** completed packet/CSI path smoke test; one-ESP movement performance remains unverified. The strict one-ESP control was not met because the second ESP sender was still powered and transmitting during this capture, although the receiver filtered for the Pi AP BSSID.
+- **Objective/hypothesis:** determine whether the Pi can act as the Wi-Fi transmitter while a single classic ESP32 receives the AP's packets and reports CSI, removing the second ESP from the active sensing link.
+- **Hardware and wiring:** receiver ESP32-D0WD-V3 `4c:c3:82:15:79:5c` on `/dev/ttyUSB0`; Pi `wlan0` remained associated to the existing 5 GHz network; a separate AP-capable USB adapter was used as `wlan1`, configured as 2.4 GHz channel 6 AP `NousFluxProbe`. The unrelated second ESP (`4c:c3:82:28:3a:40`) remained connected during the smoke capture. No board-level wiring or antenna modification was made.
+- **Firmware/software:** ESP-IDF 5.4.2 station-mode receiver, CSI enabled, AP-BSSID filtering and reconnect handling; host sender `tools/pi_wifi_probe_sender.py` generated 64-byte UDP probes at 40 Hz; host panel/capture ran from `tools/classic_esp32_dashboard.py` and `tools/classic_esp32_amplitude_capture.py`. Final firmware source was compiled in the NousFlux tree; its copied source hash was `b933c4b899c0a34ec6ada4a894e4866ebbd677a44b3a9cabffce1295ac635246`. This is not a separate build in the RuView checkout.
+- **Procedure:** configure only `wlan1` as an AP while leaving `wlan0` untouched; associate the ESP station; send periodic UDP probes; filter CSI by the BSSID actually joined; capture raw JSON records. Exact launch commands are in `firmware/classic-esp32-pi-csi/README.md`. The temporary firmware secret is stored only in a local mode-0600 sdkconfig file and is not in this repository.
+- **Predetermined interpretation:** valid CSI packets from the Pi AP prove receive/parse transport only. A sensing pass would additionally require predeclared, repeated empty-vs-controlled-motion separation on held-out trials; that criterion was not evaluated in this smoke test.
+- **Observed:** one capture contained 3,316 valid, unique amplitude vectors over 138.60 seconds, with an interruption/max gap of 53.43 seconds and 49 sequence gaps. Packet rate while active was 39–40 Hz; whole-capture average was 23.92 Hz. RSSI range was -41 to -23 dBm (median -25 dBm); noise median was -92 dBm. Across 48 amplitude bins, per-frame mean ranged 18.21–44.71 (median 33.60). The panel later reported `Pi probe AP is not connected; retrying`, `quality=unavailable`, and no current frames after the USB adapter disappeared. Kernel/network state confirmed `wlan0` still up and no `wlan1`; the cause of the adapter's disappearance was not established.
+- **Files:** raw recording `captures/NF-RV-HW-004-pi-ap-smoke.jsonl` remains local and is ignored by Git; derived plot `captures/NF-RV-HW-004-pi-ap-smoke.png` and `.svg`; firmware source `firmware/classic-esp32-pi-csi/`; pre-flash full receiver flash backup `/home/kali/experiment-backups/NF-RV-HW-003-nodeb-pre-pi-ap-4MB.bin`, SHA-256 `21e228f2f51aafdea5ef87d838cb92f0f1660998f673b6118be66576a489b3d6`.
+- **Conclusion/limits:** yes, one ESP can receive CSI from a Pi-generated Wi-Fi AP probe when the Pi has a second AP-capable radio and the ESP firmware joins that AP. The experiment verifies this data path only. It does not demonstrate that motion changes are detectable, distinguish upstairs from same-floor movement, or establish coverage. The nearby second ESP is a confound for claiming a strict one-transmitter environment. Current live stream is unavailable because the USB AP adapter disappeared.
+- **Next decisive action:** reconnect one AP-capable USB Wi-Fi adapter; verify it enumerates as the secondary WLAN interface without disturbing `wlan0`; run with the second ESP disconnected; record a quiet control, repeatable walking trials, idle network traffic, and adapter-loss/recovery. Keep trial groups separated for threshold tuning and held-out evaluation. Do not enable automatic location labels based on this capture.
+
+### NF-RV-SW-008 — one-ESP Pi AP mode and fault reporting
+
+- **Date/time:** 2026-12-28.
+- **State:** implemented; firmware compiled with ESP-IDF 5.4.2 and flashed to the receiver; host code syntax and diffs checked. Hardware validation is partial as described in NF-RV-HW-004.
+- **Change:** added station-mode AP association, AP-BSSID CSI filtering, joined-IP metadata, reconnect handling, a Pi UDP probe sender, parser support for `waiting_for_ap` / `mode=pi-ap`, and UI status that distinguishes unavailable sensing from no-motion. Added a safe firmware copy and build instructions to the RuView side fork.
+- **Checks:** exact source compiled successfully in `/home/kali/nousflux/firmware-src`; copied firmware source hash matches. `git diff --check` passed before this log entry. A physically observed Pi AP stream reached 39–40 frames/s during the smoke test. No motion classifier performance test was run.
+- **Current fault:** USB Wi-Fi adapter absent; sender and dashboard processes remain alive, retrying/waiting. API reports `quality=unavailable`, not `no movement`.
+- **Next:** restore adapter, perform strict one-ESP controlled comparison, then evaluate fixed vs adaptive probes only if baseline data show a reproducible motion effect.

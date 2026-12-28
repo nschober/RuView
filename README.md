@@ -6,6 +6,8 @@ The original ESP32-D0WD-V3 is not a supported target for RuView's current ESP32 
 
 The fork also includes a small live RuView-style lab panel served by [`tools/classic_esp32_dashboard.py`](tools/classic_esp32_dashboard.py). It uses the RuView fork's standalone `ui/classic-esp32.html`, captures raw records, and offers empty-baseline calibration. It remains separate from the main RuView pose/vitals classifiers because the classic ESP32 stream has no phase.
 
+An experimental **one-ESP receiver mode** is also available: the Pi sends periodic UDP probes from a separate AP-capable 2.4 GHz Wi-Fi adapter, and one classic ESP32 joins that AP and reports CSI. It needs a second Wi-Fi radio; it does not use or reconfigure the Pi's existing uplink interface. Firmware, setup instructions, current measured limits, and the raw-capture privacy note are in [`firmware/classic-esp32-pi-csi/README.md`](firmware/classic-esp32-pi-csi/README.md) and the engineering log. The Pi-to-ESP CSI path has been observed, but motion detection has not yet been demonstrated.
+
 ```sh
 python3 -m pip install pyserial
 python3 tools/classic_esp32_dashboard.py \

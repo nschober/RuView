@@ -10,6 +10,7 @@ import argparse
 import collections
 import datetime as dt
 import json
+import ipaddress
 import math
 import pathlib
 import re
@@ -56,15 +57,31 @@ def parse_meta(line: str) -> dict | None:
         return None
     fields = dict(part.split("=", 1) for part in line.strip().split(",")[1:] if "=" in part)
     if (fields.get("protocol") != "nousflux-csi-v1"
-            or fields.get("role") not in {"sender", "receiver"}
-            or not ADDRESS.fullmatch(fields.get("mac", ""))):
+            or fields.get("role") not in {"sender", "receiver"}):
+        return None
+    if fields.get("status") == "waiting_for_ap":
+        return {"protocol": fields["protocol"], "role": fields["role"],
+                "mode": fields.get("mode", ""), "status": "waiting_for_ap"}
+    if not ADDRESS.fullmatch(fields.get("mac", "")):
         return None
     try:
         channel = int(fields["channel"])
     except (KeyError, ValueError):
         return None
+    if not 1 <= channel <= 14:
+        return None
+    peer = fields.get("peer", "")
+    if peer and not ADDRESS.fullmatch(peer):
+        return None
+    address = fields.get("ip")
+    try:
+        if address:
+            address = str(ipaddress.IPv4Address(address))
+    except ipaddress.AddressValueError:
+        return None
     return {"protocol": fields["protocol"], "role": fields["role"],
-            "channel": channel, "mac": fields["mac"]} if 1 <= channel <= 14 else None
+            "mode": fields.get("mode", "esp-now"), "channel": channel,
+            "mac": fields["mac"], "peer": peer or None, "ip": address}
 
 
 def median(values: list[float]) -> float:

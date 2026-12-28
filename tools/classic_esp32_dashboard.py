@@ -75,7 +75,10 @@ class LiveState:
         if meta:
             with self.lock:
                 self.meta = meta
-                if not self.frames_total:
+                if meta.get("status") == "waiting_for_ap":
+                    self.status = "Pi probe AP is not connected; retrying"
+                    self.quality, self.quality_reason = "unavailable", "receiver is not associated with the Pi probe AP"
+                elif not self.frames_total:
                     self.status = f"receiver online on channel {meta['channel']}; waiting for CSI probe packets"
             return
         frame = parse_frame(text)
@@ -146,6 +149,9 @@ class LiveState:
                     "app_uptime_seconds": max(0, int(time.monotonic() - self.started_at)),
                     "rx": frame.get("rx") or (self.meta or {}).get("mac"),
                     "ap": frame.get("ap"), "channel": frame.get("ch") or (self.meta or {}).get("channel"),
+                    "mode": (self.meta or {}).get("mode", "unknown"),
+                    "receiver_ip": (self.meta or {}).get("ip"),
+                    "peer_bssid": (self.meta or {}).get("peer"),
                     "rssi_dbm": frame.get("rssi"), "noise_dbm": frame.get("noise"),
                     "sequence": frame.get("seq"), "frames_total": self.frames_total,
                     "parse_errors": self.parse_errors, "rate_hz": float(len(self.times)),

@@ -1,0 +1,45 @@
+menu "NousFlux CSI probe"
+
+config NF_ROLE_SENDER
+    bool "Build the Node A packet sender"
+    default n
+    help
+        Enable for the registered Node A board. Disabled builds Node B, which
+        extracts CSI from packets received from Node A and emits JSON over USB.
+
+config NF_WIFI_CHANNEL
+    int "Fixed 2.4 GHz channel"
+    range 1 14
+    default 6
+
+config NF_CSI_RATE_HZ
+    int "CSI probe packet rate"
+    range 5 100
+    default 40
+    help
+        Packet rate used solely for this local sensing experiment. The sender
+        remains fixed on the selected channel and does not scan.
+
+config NF_PI_AP
+    bool "Use a Pi Wi-Fi access point as the CSI probe peer"
+    depends on !NF_ROLE_SENDER
+    default n
+    help
+        Build a receiver that associates to a 2.4 GHz access point and accepts
+        CSI from that AP's downlink frames. The AP must send controlled traffic
+        to the receiver; this mode does not make the ESP32 sense its own echoes.
+
+config NF_PI_AP_SSID
+    string "Probe access point SSID"
+    depends on NF_PI_AP
+    default "NousFluxProbe"
+
+config NF_PI_AP_PASSWORD
+    string "Probe access point WPA2 password"
+    depends on NF_PI_AP
+    default ""
+    help
+        Provide a private WPA2 passphrase of at least eight characters through
+        a local, untracked sdkconfig override. Do not commit the passphrase.
+
+endmenu
