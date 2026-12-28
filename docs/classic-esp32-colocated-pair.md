@@ -131,3 +131,13 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Change:** serial reader now remains open through empty timeouts, periodically prints a waiting state, writes raw unparsed serial lines to its output for diagnosis, and recognizes the NousFlux receiver/sender META record without counting it as CSI.
 - **Verification:** Python compile; parser/metadata and changed-vector in-memory smoke checks; `git diff --check`. No movement or CSI frame was available to validate the physical scoring behavior.
 - **Next:** after the sender is powered, capture until the receiver reports valid CSI, then compare movement against empty and traffic controls.
+
+### NF-RV-SW-004 — active dashboard identifies the missing probe sender
+
+- **Date:** 2026-12-28; software change after NF-RV-HW-001.
+- **State:** implemented in the active Verdant Cyberdeck dashboard working tree and verified over its local `/api/state`; source is in `/home/kali/verdant-cyberdeck/cyberdeck/recon_csi.py` and `tests/test_recon_health.py`.
+- **Objective:** make the live UI distinguish an attached CSI receiver waiting for its peer from a generic “waiting for frames” or no-motion state.
+- **Change:** parse the receiver/sender `META` startup lines, expose role/MAC/channel in diagnostics, and show “CSI receiver firmware online; waiting for its probe sender to transmit” when only the receiver is present.
+- **Verification:** `python3 -m pytest -q tests/test_recon_health.py` returned 7 passed. Restarted `verdant-radar-web.service`; it is active. A GET to `http://127.0.0.1:8765/api/state` returned receiver role `4cc38215795c`, channel 6, `frames: 0`, and the explicit wait reason.
+- **Limit:** this is device/stream health, not detection. The dashboard still has no CSI movement input until the sender transmits.
+- **Next:** power/attach the sender, then confirm its META record and CSI arrival in the dashboard before attempting a movement trial.
