@@ -12,6 +12,11 @@ export class ConnectionStatus {
   constructor() {
     this.widget = null;
     this._unsub = null;
+    this.classicQuality = null;
+    this._onClassicState = (event) => {
+      this.classicQuality = event.detail?.quality || 'unavailable';
+      this.update();
+    };
   }
 
   init() {
@@ -54,6 +59,7 @@ export class ConnectionStatus {
   }
 
   subscribe() {
+    window.addEventListener('ruview-classic-adapter-state', this._onClassicState);
     this._unsub = sensingService.onStateChange(() => {
       this.update();
     });
@@ -64,6 +70,13 @@ export class ConnectionStatus {
   update() {
     const state = sensingService.state;
     const source = sensingService.dataSource;
+
+    if (this.classicQuality && state !== 'connected' && state !== 'streaming') {
+      const live = this.classicQuality === 'good' || this.classicQuality === 'degraded';
+      this.setStatus(live ? 'classic-live' : 'classic-offline',
+        live ? 'CSI live · pose API offline' : 'CSI offline · pose API offline');
+      return;
+    }
 
     if (state === 'connected' || state === 'streaming') {
       const label = source === 'live' ? 'Live' :
@@ -104,6 +117,7 @@ export class ConnectionStatus {
 
   dispose() {
     if (this._unsub) this._unsub();
+    window.removeEventListener('ruview-classic-adapter-state', this._onClassicState);
     if (this.widget?.parentNode) {
       this.widget.parentNode.removeChild(this.widget);
     }

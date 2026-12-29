@@ -7,18 +7,22 @@ from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import mimetypes
 import os
 from pathlib import Path
 import sys
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 
 try:
     from .classic_esp32_amplitude_capture import AmplitudeOnlyScorer, parse_frame, parse_meta
 except ImportError:  # direct script launch from this tools directory
     from classic_esp32_amplitude_capture import AmplitudeOnlyScorer, parse_frame, parse_meta
 
-UI = Path(__file__).resolve().parents[1] / "ui" / "classic-esp32.html"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+UI_ROOT = REPO_ROOT / "ui"
+UI = UI_ROOT / "classic-esp32.html"
 REQUIRED_BASELINE = 120
 
 
@@ -258,19 +262,34 @@ def handler_for(state: LiveState):
             print("ruview-classic:", fmt % args, file=sys.stderr)
 
         def do_GET(self):
-            if self.path == "/api/state":
+            path = unquote(urlsplit(self.path).path)
+            if path in ("/api/state", "/api/classic-esp32/state"):
                 body = json.dumps(state.snapshot(), separators=(",", ":")).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
                 self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body)))
                 self.end_headers(); self.wfile.write(body); return
-            if self.path in ("/", "/classic-esp32"):
-                body = UI.read_bytes()
-                self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            if path == "/classic-esp32":
+                file_path = UI
+            else:
+                relative = "index.html" if path == "/" else path.lstrip("/")
+                if relative.startswith("ui/"):
+                    relative = relative[3:]
+                file_path = (UI_ROOT / relative).resolve()
+                if file_path != UI_ROOT and UI_ROOT not in file_path.parents:
+                    self.send_error(404); return
+            if file_path.is_file():
+                body = file_path.read_bytes()
+                content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+                if content_type.startswith("text/") or content_type in ("application/javascript", "application/json"):
+                    content_type += "; charset=utf-8"
+                self.send_response(200); self.send_header("Content-Type", content_type)
+                self.send_header("Cache-Control", "no-cache"); self.send_header("Content-Length", str(len(body)))
+                self.end_headers(); self.wfile.write(body); return
             self.send_error(404)
 
         def do_POST(self):
-            if self.path == "/api/annotate":
+            path = urlsplit(self.path).path
+            if path == "/api/annotate":
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
                     if size > 1024: raise ValueError("request too large")
@@ -283,7 +302,7 @@ def handler_for(state: LiveState):
                     body = str(error).encode(); self.send_response(400); self.send_header("Content-Length", str(len(body)))
                     self.end_headers(); self.wfile.write(body)
                 return
-            if self.path != "/api/calibrate":
+            if path not in ("/api/calibrate", "/api/classic-esp32/calibrate"):
                 self.send_error(404); return
             try:
                 size = int(self.headers.get("Content-Length", "0"))

@@ -96,7 +96,7 @@ class WiFiDensePoseApp {
         this.showBackendStatus('Connected to Rust sensing server', 'success');
       } catch (error) {
         console.warn('⚠️ Backend not available:', error.message);
-        this.showBackendStatus('Backend unavailable — start sensing-server', 'warning');
+        this.showBackendStatus('RuView pose backend offline — classic CSI adapter is separate', 'warning');
       }
 
       // Mount the global provenance bar before the service starts, so the very
@@ -330,7 +330,7 @@ class WiFiDensePoseApp {
 
       case 'sensing':
         // Lazy-init sensing tab on first visit
-        if (this.components.sensing && !this.components.sensing.splatRenderer) {
+        if (this.components.sensing && !this.components.sensing.initialized) {
           this.components.sensing.init().catch(error => {
             console.error('Failed to initialize sensing tab:', error);
           });

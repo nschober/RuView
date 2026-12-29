@@ -4,7 +4,7 @@
 
 The original ESP32-D0WD-V3 is not a supported target for RuView's current ESP32 CSI firmware. For an experimental pair already emitting NousFlux's 48-bin amplitude JSON, this branch includes a separate serial recorder and amplitude-only scoring tool: [`tools/classic_esp32_amplitude_capture.py`](tools/classic_esp32_amplitude_capture.py). It preserves raw vectors and reports stream quality separately. It does not convert them into ADR-018 I/Q, infer phase, or claim room localization. Scope, setup, and the first controlled experiment are documented in [`docs/classic-esp32-colocated-pair.md`](docs/classic-esp32-colocated-pair.md).
 
-The fork also includes a small live RuView-style lab panel served by [`tools/classic_esp32_dashboard.py`](tools/classic_esp32_dashboard.py). It uses the RuView fork's standalone `ui/classic-esp32.html`, captures raw records, and offers empty-baseline calibration. It remains separate from the main RuView pose/vitals classifiers because the classic ESP32 stream has no phase.
+The classic ESP32 adapter is integrated into RuView's existing **Sensing** tab. [`tools/classic_esp32_dashboard.py`](tools/classic_esp32_dashboard.py) serves the repository's normal `ui/index.html` and provides the local CSI endpoint used by the tab. The Sensing view shows link health, the measured temporal-change trace, RSSI, channel, frame count, and baseline control using RuView's existing navigation and card styles. It explicitly keeps this amplitude-only research input separate from RuView pose/vitals inference. The earlier compact diagnostic panel remains available at `/classic-esp32`.
 
 An experimental **one-ESP receiver mode** is also available: the Pi sends periodic UDP probes from a separate AP-capable 2.4 GHz Wi-Fi adapter, and one classic ESP32 joins that AP and reports CSI. It needs a second Wi-Fi radio; it does not use or reconfigure the Pi's existing uplink interface. Firmware, setup instructions, current measured limits, and the raw-capture privacy note are in [`firmware/classic-esp32-pi-csi/README.md`](firmware/classic-esp32-pi-csi/README.md) and the engineering log. The Pi-to-ESP CSI path has been observed, but motion detection has not yet been demonstrated.
 
@@ -15,7 +15,7 @@ python3 tools/classic_esp32_dashboard.py \
   --record captures/ruview-classic-live.jsonl
 ```
 
-Open `http://<Pi-address>:8766/`. Only one process can own the receiver serial port at a time; stop any other radar service that already has it open. `0.0.0.0` exposes the unauthenticated research panel on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
+Open `http://<Pi-address>:8766/#sensing` to go directly to the integrated RuView Sensing tab. The dashboard service owns the receiver serial port, so stop any other radar service that already has it open. `0.0.0.0` exposes this unauthenticated research UI on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
 
 <p align="center">
   <a href="https://cognitum.one/seed">

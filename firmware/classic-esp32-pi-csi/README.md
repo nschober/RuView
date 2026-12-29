@@ -68,10 +68,13 @@ python3 tools/classic_esp32_dashboard.py \
   --record captures/pi-ap-csi.jsonl --record-max-mb 64
 ```
 
-Open `http://<Pi-address>:8766/`. The UI reports link availability separately
-from the motion score. Press **CALIBRATE EMPTY** only while the monitored area
-is actually still. Disconnecting the AP should change quality to unavailable;
-reconnecting it should restore CSI without restarting the dashboard.
+Open `http://<Pi-address>:8766/#sensing` for the adapter embedded in RuView's
+normal Sensing tab. The card reports link availability separately from the
+experimental link-change score. Press **Calibrate empty interval** only while
+the monitored area is actually still. The compact diagnostic view remains at
+`http://<Pi-address>:8766/classic-esp32`. Disconnecting the AP should change
+quality to unavailable; reconnecting it should restore CSI without restarting
+the dashboard.
 
 ## Compatibility with the two-ESP mode
 

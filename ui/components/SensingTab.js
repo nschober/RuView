@@ -18,14 +18,27 @@ export class SensingTab {
     this._unsubState = null;
     this._resizeObserver = null;
     this._threeLoaded = false;
+    this._classicTimer = null;
+    this.initialized = false;
   }
 
   async init() {
+    if (this.initialized) return;
+    this.initialized = true;
     this._buildDOM();
-    await this._loadThree();
-    this._initSplatRenderer();
     this._connectService();
-    this._setupResize();
+    this._startClassicAdapterPolling();
+    this.container.classList.add('classic-adapter-active');
+    this._buildClassicLabelBoard();
+    this._loadThree().then(() => {
+      this._initSplatRenderer();
+      this._setupResize();
+    }).catch((error) => {
+      console.warn('[SensingTab] 3D renderer unavailable; measured adapters remain active:', error.message);
+      const viewport = this.container.querySelector('#sensingViewport');
+      if (viewport) viewport.innerHTML = '<div class="sensing-loading">3D renderer unavailable — classic RF adapter remains live above.</div>';
+    });
+    document.body.classList.add('ruview-classic-sensing-active');
   }
 
   // ---- DOM construction --------------------------------------------------
@@ -39,6 +52,37 @@ export class SensingTab {
            role="status" aria-live="polite">
         RECONNECTING...
       </div>
+
+      <section class="sensing-card classic-csi-card" aria-labelledby="classicCsiTitle">
+        <div class="classic-csi-heading">
+          <div>
+            <div class="sensing-card-title" id="classicCsiTitle">Classic ESP32 CSI Adapter</div>
+            <div class="classic-csi-subtitle">Amplitude-only research input · separate from RuView pose inference</div>
+          </div>
+          <span class="classic-csi-health" id="classicCsiHealth">CHECKING LINK</span>
+        </div>
+        <div class="classic-csi-grid">
+          <div class="classic-csi-plot-wrap">
+            <canvas id="classicCsiPlot" width="720" height="180" aria-label="Recent measured CSI link-change trace; this is not a room-position plot"></canvas>
+            <div class="classic-csi-caption">Measured temporal link change · not room position</div>
+          </div>
+          <div class="classic-csi-readouts">
+            <div><span>LINK</span><strong id="classicCsiLink">Waiting for receiver</strong></div>
+            <div><span>CSI RATE</span><strong id="classicCsiRate">—</strong></div>
+            <div><span>RSSI / CHANNEL</span><strong id="classicCsiRadio">—</strong></div>
+            <div><span>LINK CHANGE</span><strong id="classicCsiScore">—</strong></div>
+            <div><span>CAPTURED FRAMES</span><strong id="classicCsiFrames">0</strong></div>
+            <button class="btn btn--secondary" id="classicCsiCalibrate" type="button">Calibrate empty interval</button>
+            <span id="classicCsiCalibration" class="classic-csi-calibration">Baseline not calibrated</span>
+          </div>
+        </div>
+        <p class="classic-csi-limit" id="classicCsiLimit">One transmitter-to-receiver path can indicate a changing RF link. It cannot identify a blip location or floor by itself. Missing CSI is shown as unavailable, not as no movement.</p>
+        <details class="classic-csi-labels">
+          <summary>Manual movement labels · training records only</summary>
+          <div class="classic-csi-label-grid" id="classicCsiLabelGrid"></div>
+          <div class="classic-csi-label-note" id="classicCsiLabelNote">Labels require an intentionally empty calibration and 20 fresh CSI frames. A click records operator ground truth; it is not an AI prediction.</div>
+        </details>
+      </section>
 
       <div class="sensing-layout">
         <!-- 3D viewport -->
@@ -140,6 +184,145 @@ export class SensingTab {
         </div>
       </div>
     `;
+  }
+
+  _startClassicAdapterPolling() {
+    const update = async () => {
+      try {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        this._renderClassicAdapter(await response.json());
+      } catch (_) {
+        this._renderClassicAdapter(null);
+      }
+    };
+    update();
+    this._classicTimer = setInterval(update, 1000);
+    const button = this.container.querySelector('#classicCsiCalibrate');
+    button?.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/calibrate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'start' })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Calibration request rejected');
+        this._renderClassicAdapter(data);
+      } catch (error) {
+        const label = this.container.querySelector('#classicCsiCalibration');
+        if (label) label.textContent = `Calibration unavailable: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  _buildClassicLabelBoard() {
+    const grid = this.container.querySelector('#classicCsiLabelGrid');
+    if (!grid) return;
+    const layers = [
+      ['above_device', 'ABOVE DEVICE'],
+      ['device_level', 'DEVICE LEVEL'],
+      ['below_device', 'BELOW DEVICE'],
+    ];
+    const directions = [['NW', '↖ NW'], ['N', '↑ N'], ['NE', '↗ NE'], ['W', '← W'],
+      ['E', '→ E'], ['SW', '↙ SW'], ['S', '↓ S'], ['SE', '↘ SE']];
+    for (const [layer, title] of layers) {
+      const column = document.createElement('section');
+      column.className = 'classic-csi-label-column';
+      const heading = document.createElement('h4'); heading.textContent = title;
+      const buttons = document.createElement('div'); buttons.className = 'classic-csi-label-buttons';
+      for (const [direction, label] of directions) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'btn btn--secondary'; button.textContent = label;
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const response = await fetch('/api/annotate', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ layer, direction })
+            });
+            const result = await response.json();
+            button.classList.remove('classic-label-accepted', 'classic-label-rejected');
+            button.classList.add(response.ok && result.accepted ? 'classic-label-accepted' : 'classic-label-rejected');
+            const note = this.container.querySelector('#classicCsiLabelNote');
+            if (note) note.textContent = result.detail || 'Manual label recorded';
+            setTimeout(() => button.classList.remove('classic-label-accepted', 'classic-label-rejected'), 3000);
+          } catch (error) {
+            button.classList.add('classic-label-rejected');
+            const note = this.container.querySelector('#classicCsiLabelNote');
+            if (note) note.textContent = `Label service unavailable: ${error.message}`;
+            setTimeout(() => button.classList.remove('classic-label-rejected'), 3000);
+          } finally {
+            button.disabled = false;
+          }
+        });
+        buttons.appendChild(button);
+      }
+      column.append(heading, buttons);
+      grid.appendChild(column);
+    }
+  }
+
+  _renderClassicAdapter(data) {
+    window.dispatchEvent(new CustomEvent('ruview-classic-adapter-state', {
+      detail: { quality: data?.quality || 'unavailable' }
+    }));
+    const health = this.container.querySelector('#classicCsiHealth');
+    const setText = (id, value) => {
+      const el = this.container.querySelector('#' + id);
+      if (el) el.textContent = value;
+    };
+    if (!data || data.quality === 'unavailable') {
+      if (health) { health.textContent = 'SIGNAL UNAVAILABLE'; health.dataset.quality = 'unavailable'; }
+      setText('classicCsiLink', data?.quality_reason || 'Classic ESP32 adapter is not connected');
+      setText('classicCsiRate', '—');
+      setText('classicCsiRadio', '—');
+      setText('classicCsiScore', '—');
+      setText('classicCsiFrames', String(data?.frames_total || 0));
+      setText('classicCsiCalibration', 'No current CSI baseline');
+      this._drawClassicTrace([]);
+      return;
+    }
+    if (health) {
+      health.textContent = data.quality === 'good' ? 'CSI LIVE' : 'CSI DEGRADED';
+      health.dataset.quality = data.quality;
+    }
+    setText('classicCsiLink', `${data.mode === 'pi-ap' ? 'Pi AP' : 'ESP-NOW'} · receiver${data.receiver_ip ? ' · ' + data.receiver_ip : ''}`);
+    setText('classicCsiRate', `${Number(data.rate_hz || 0).toFixed(1)} Hz`);
+    setText('classicCsiRadio', `${data.rssi_dbm ?? '—'} dBm · CH ${data.channel ?? '—'}`);
+    setText('classicCsiScore', data.motion_score == null ? '—' : `${Math.round(data.motion_score)} / 100`);
+    setText('classicCsiFrames', String(data.frames_total || 0));
+    setText('classicCsiCalibration', data.calibration === 'ready'
+      ? `Baseline ready · ${data.calibration_frames}/${data.calibration_required}`
+      : data.calibration === 'collecting'
+        ? `Collecting quiet baseline · ${data.calibration_frames}/${data.calibration_required}`
+        : 'Baseline not calibrated');
+    this._drawClassicTrace(data.history || []);
+  }
+
+  _drawClassicTrace(points) {
+    const canvas = this.container.querySelector('#classicCsiPlot');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#0a0a12'; ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const y = height * i / 4; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+    }
+    if (points.length < 2) return;
+    const values = points.map(point => Number(point.adjacent_change) || 0);
+    const max = Math.max(1, ...values);
+    ctx.beginPath(); ctx.strokeStyle = '#32b8c6'; ctx.lineWidth = 2;
+    values.forEach((value, index) => {
+      const x = index * width / (values.length - 1);
+      const y = height - 8 - value / max * (height - 16);
+      index ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
   }
 
   // ---- Three.js loading --------------------------------------------------
@@ -396,10 +579,14 @@ export class SensingTab {
   // ---- Cleanup -----------------------------------------------------------
 
   dispose() {
+    if (this._classicTimer) clearInterval(this._classicTimer);
     if (this._unsubData) this._unsubData();
     if (this._unsubState) this._unsubState();
     if (this._resizeObserver) this._resizeObserver.disconnect();
     if (this.splatRenderer) this.splatRenderer.dispose();
+    this.container.classList.remove('classic-adapter-active');
+    document.body.classList.remove('ruview-classic-sensing-active');
     sensingService.stop();
+    this.initialized = false;
   }
 }

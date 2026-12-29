@@ -94,7 +94,8 @@ The output is append-only JSONL. `raw` contains the validated original frame; `a
 
 ## RuView-fork live application
 
-Run the dedicated panel from the repository root:
+Run the adapter host from the repository root; it now serves RuView's own UI
+and adds the classic ESP32 receiver to its existing Sensing tab:
 
 ```sh
 python3 tools/classic_esp32_dashboard.py \
@@ -102,7 +103,14 @@ python3 tools/classic_esp32_dashboard.py \
   --record captures/ruview-classic-live.jsonl
 ```
 
-The HTML panel is `ui/classic-esp32.html`. It reads the serial receiver directly and displays link quality, 48-bin amplitude summaries, a separately calibrated change score, frame rate, packet metadata, and the high-receive-level warning. The receiver UART is exclusive: stop the existing `verdant-radar-web.service` before launching this side app, and start it again only after exiting the RuView panel. Use `--bind 127.0.0.1` to keep the unauthenticated research panel off the LAN.
+Open `http://<Pi-address>:8766/#sensing` to see the data in RuView's existing
+Sensing tab. The UI is served from the repository's normal `ui/index.html`;
+the tab reads the adapter from the local sidecar's `/api/state`. The old
+compact diagnostic panel remains at `/classic-esp32`. The adapter card shows
+link quality, the measured temporal amplitude-change trace, frame rate, radio
+metadata, frame count, and the calibration control. This integration does not
+feed amplitude-only classic ESP32 data into RuView's pose classifier. Use
+`--bind 127.0.0.1` to keep the unauthenticated research UI off the LAN.
 
 Press **CALIBRATE EMPTY** while the monitored scene is still. The prototype collects 120 measured frames (about three seconds at the observed rate) and sets a robust per-bin median/MAD baseline. Each frame counts bins whose absolute residual exceeds 3.5 robust scales; five or more marks a raw candidate, and three of the most recent five frames are required for the displayed candidate. The displayed 0–100 index is normalized breadth of changed bins; it is not a calibrated probability. The baseline is held during candidates and only moves slowly on non-candidate frames. A stale or low-rate stream is marked unavailable/degraded separately from motion.
 
@@ -268,3 +276,13 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Artifacts:** active recording `/tmp/NF-RV-HW-005-one-esp-reconnect.jsonl`; preserved local snapshot `/home/kali/experiment-backups/NF-RV-HW-005-one-esp-reconnect.jsonl`, 1,657,325 bytes, SHA-256 `49e66b6e64cac7fd61922b63cd6f2ab8645887439e9e33573f37d997aa6cc542`. Raw records contain device identifiers and remain uncommitted. Dashboard and sender processes were left running.
 - **Conclusion/limits:** USB adapter and hub path are currently functional, and a single ESP receiver is again streaming CSI from the Pi AP at a stable observed rate. This shows neither human-motion sensitivity nor floor/direction selectivity. Repeated disconnects of an RTL2838 DVB-T device appeared in recent kernel events; they are separate from the AP adapter in the current USB tree and their cause was not investigated.
 - **Next:** when the monitored area is explicitly empty, clear/restart baseline then use the UI's **CALIBRATE EMPTY** control; only after it reaches ready, collect labeled quiet and walking trials. Keep the other ESP disconnected for the strict one-ESP comparison.
+
+### NF-RV-SW-009 — integrate classic CSI into the RuView Sensing tab
+
+- **Date/time:** 2026-12-28.
+- **State:** implemented; static routes/API and visual check completed. This is now the Pi's direct Sensing URL when the sidecar is running.
+- **Change:** the adapter sidecar serves RuView's actual `ui/index.html` and static assets at `/`. RuView's existing Sensing tab contains the classic ESP32 feed as a native panel, with live quality, temporal link-change trace, RSSI/channel, frame rate, frame count, and empty-baseline control. Its native header status now distinguishes `CSI live · pose API offline`. Three columns of manual above/device/below labels are available in a collapsed section, with accepted/rejected color feedback. The old compact page remains at `/classic-esp32`.
+- **Evidence:** root page title is `WiFi DensePose: Human Tracking Through Walls`; static module route served the new SensingTab; API returned live Pi-AP state. The initial test selected the wrong serial node after USB re-enumeration. `esptool.py chip_id` verified `/dev/ttyUSB1` as receiver `4c:c3:82:15:79:5c`; selecting it restored 40 Hz CSI. Headless Firefox at 1200×395 CSS pixels showed the full adapter card within the viewport (`card bottom=370.5`), 24 manual label buttons, `CSI LIVE`, and 40.0 Hz. Screenshot: `/tmp/ruview-native-sensing-1200x400-final.png` (local only; not committed).
+- **Safety of interpretation:** the UI calls the trace temporal link change and does not draw a room blip. It labels the classic amplitude feed as separate from RuView pose inference. The Sensing tab continues polling even if Three.js is unavailable; the standard 3D surface is optional and not required for the classic adapter card.
+- **Checks:** Python bytecode compile, JavaScript syntax checks, existing `source-labels.test.mjs`, and `git diff --check` passed. No empty calibration was started and no movement test was run.
+- **Next:** when the user declares the area empty, press the integrated calibration control, then collect separate quiet and walking trials. Do not turn manual labels into automatic location claims without held-out evidence.
