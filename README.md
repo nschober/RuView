@@ -11,11 +11,11 @@ An experimental **one-ESP receiver mode** is also available: the Pi sends period
 ```sh
 python3 -m pip install pyserial
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8765 \
   --record captures/ruview-classic-live.jsonl
 ```
 
-Open `http://<Pi-address>:8766/#sensing` to go directly to the integrated RuView Sensing tab. The dashboard service owns the receiver serial port, so stop any other radar service that already has it open. `0.0.0.0` exposes this unauthenticated research UI on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
+Open `http://<Pi-address>:8765/` to go directly to the integrated RuView Sensing tab. The dashboard service owns the receiver serial port, so stop any other radar service that already has it open. `0.0.0.0` exposes this unauthenticated research UI on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
 
 For Pi startup on boot, install the two supplied systemd units. The receiver
 unit uses the verified USB **by-path** for the ESP32 receiver so a ttyUSB number

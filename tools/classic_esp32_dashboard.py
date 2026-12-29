@@ -263,6 +263,7 @@ def handler_for(state: LiveState):
 
         def do_GET(self):
             path = unquote(urlsplit(self.path).path)
+            root_route = path == "/"
             if path in ("/api/state", "/api/classic-esp32/state"):
                 body = json.dumps(state.snapshot(), separators=(",", ":")).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
@@ -279,6 +280,10 @@ def handler_for(state: LiveState):
                     self.send_error(404); return
             if file_path.is_file():
                 body = file_path.read_bytes()
+                if root_route:
+                    app_script = b'<script type="module" src="app.js"></script>'
+                    default_tab = b'<script>if (!location.hash) location.hash = "#sensing";</script>'
+                    body = body.replace(app_script, default_tab + app_script)
                 content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
                 if content_type.startswith("text/") or content_type in ("application/javascript", "application/json"):
                     content_type += "; charset=utf-8"

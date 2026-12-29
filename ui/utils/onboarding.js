@@ -17,7 +17,9 @@ export class Onboarding {
     document.addEventListener('start-onboarding', () => this.start());
 
     // Auto-start on first visit
-    if (!this.isDone()) {
+    const directClassicSensing = window.location.hash.toLowerCase() === '#sensing' &&
+      Boolean(document.getElementById('classicCsiHealth'));
+    if (!this.isDone() && !directClassicSensing) {
       // Delay to let the app render first
       setTimeout(() => this.start(), 800);
     }

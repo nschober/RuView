@@ -66,15 +66,15 @@ the receiver's USB serial port:
 
 ```sh
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8765 \
   --record captures/pi-ap-csi.jsonl --record-max-mb 64
 ```
 
-Open `http://<Pi-address>:8766/#sensing` for the adapter embedded in RuView's
+Open `http://<Pi-address>:8765/` for the adapter embedded in RuView's
 normal Sensing tab. The card reports link availability separately from the
 experimental link-change score. Press **Calibrate empty interval** only while
 the monitored area is actually still. The compact diagnostic view remains at
-`http://<Pi-address>:8766/classic-esp32`. Disconnecting the AP should change
+`http://<Pi-address>:8765/classic-esp32`. Disconnecting the AP should change
 quality to unavailable; reconnecting it should restore CSI without restarting
 the dashboard.
 

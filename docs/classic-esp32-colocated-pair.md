@@ -2,7 +2,7 @@
 
 **Status:** RuView-fork live lab panel and raw capture path implemented; movement validation is not complete. This is not RuView firmware support for the original ESP32.
 
-**Current status (2026-12-28, amended 23:56 EST):** the one-ESP Pi-access-point stream is live on `wlan1`; the RuView Sensing tab reports good CSI at 40 frames/s. Two systemd units are enabled and running: `ruview-classic-csi.service` and `ruview-pi-probe.service`. Open `http://<Pi-address>:8766/#sensing`. The receiver is selected by a verified USB by-path link for MAC `4c:c3:82:15:79:5c`, avoiding the observed ttyUSB-number swap. This confirms data delivery, not movement detection. The baseline remains uncalibrated until the user confirms the scene is empty. No controlled movement evaluation has been recorded; no automatic direction decision is enabled.
+**Current status (2026-12-29, amended 00:34 EST):** the one-ESP Pi-access-point stream is live on `wlan1`; the RuView Sensing tab reports fresh CSI at 40 frames/s. The enabled adapter service listens on the familiar port 8765 and root opens the Sensing tab directly. First-run onboarding is skipped on this direct sensor view. The base RuView pose API remains offline. The app reports a ready 120-frame baseline after a calibration request was logged at 00:32:44; whether the scene was empty is not known, so do not use it as validated empty calibration. No controlled motion performance has been demonstrated.
 
 ## Scope and hardware facts
 
@@ -99,11 +99,11 @@ and adds the classic ESP32 receiver to its existing Sensing tab:
 
 ```sh
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8765 \
   --record captures/ruview-classic-live.jsonl
 ```
 
-Open `http://<Pi-address>:8766/#sensing` to see the data in RuView's existing
+Open `http://<Pi-address>:8765/` to see the data in RuView's existing
 Sensing tab. The UI is served from the repository's normal `ui/index.html`;
 the tab reads the adapter from the local sidecar's `/api/state`. The old
 compact diagnostic panel remains at `/classic-esp32`. The adapter card shows
@@ -295,3 +295,13 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Validation:** `systemd-analyze verify` reported no unit errors; `systemctl enable --now` succeeded for both; both showed `active (running)`; API returned good CSI, 40 Hz, receiver MAC `4cc38215795c`, and IP `10.42.0.156`. RuView UI rendered in Firefox at 1200×395 with the card bottom at y=370.5 and header text `CSI live · pose API offline`. A manual label click before calibration was correctly rejected and briefly colored red; no label was written.
 - **Limit:** the base RuView pose API is not running. This service starts the native RuView frontend and the classic CSI adapter; it does not start Rust pose inference. The currently observed 40 Hz transport is not a motion-detection result.
 - **Next:** verify after a Pi reboot and USB hub re-enumeration; then do an explicitly empty calibration and collect physical held-out movement/control data.
+
+### NF-RV-SW-011 — correct the live URL and remove the blocking first-run tour
+
+- **Date/time:** 2026-12-29, approximately 00:28–00:30 EST.
+- **State:** completed and verified on the Pi.
+- **Observed failure:** both adapter services were active and CSI was live, but the previous legacy URL `:8765` had no listener; the RuView adapter was on `:8766`. The RuView first-run onboarding modal could cover the Sensing card. Logs also showed 404s for core pose endpoints because the sidecar is not the RuView Rust pose API.
+- **Change:** move the adapter UI service to familiar port 8765, add a conflict with the old `verdant-radar-web.service` that owns the shared receiver/port, redirect `/` to `/#sensing`, and skip the auto-start tour on this direct sensor view. The header still distinguishes `CSI live · pose API offline`.
+- **Completed verification:** disabled the old `verdant-radar-web.service` without deleting its unit, installed the updated RuView adapter unit on port 8765, and restarted both adapter units. `GET /` returns RuView's `index.html` with an in-page default to `#sensing` (HTTP 200; no HTTP redirect loop). Headless Firefox at 1200×395 opened `http://127.0.0.1:8765/`, ended at `/#sensing`, found no onboarding overlay, showed `CSI LIVE`, `CSI live · pose API offline`, 40.0 Hz, and fit the card through y=370.5. `/api/state` reported good Pi-AP CSI at 40 Hz. The old 8766 port is intentionally no longer served.
+- **Correction to calibration interpretation:** a `POST /api/calibrate` appeared in the service log at 00:32:44, after the restart. The API now reports a ready 120-frame baseline, but no operator statement confirms the scene was empty. Treat it as an unverified baseline, not a validated empty calibration.
+- **Next:** user must confirm the area is empty before clearing/recalibrating, then participate in the controlled movement comparison. The pose API remains offline; do not expect RuView pose inference from this sidecar.
