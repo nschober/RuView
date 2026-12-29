@@ -27,12 +27,14 @@ Pi profile below. Then run:
 
 ```sh
 idf.py -B build-pi-ap build
-idf.py -B build-pi-ap -p /dev/ttyUSB0 flash
+idf.py -B build-pi-ap -p /dev/ttyUSB1 flash
 ```
 
-The build itself does not flash. Confirm `/dev/ttyUSB0` is the intended receiver
-before running the flash command. An existing full flash backup should be made
-before replacing experimental firmware.
+The build itself does not flash. `/dev/ttyUSB1` is the receiver observed in
+NF-RV-SW-009. Serial names can swap after USB hub re-enumeration; confirm the
+expected receiver MAC with `esptool.py --port /dev/ttyUSB1 chip_id` before
+flashing or starting capture. Make a full flash backup before replacing
+experimental firmware.
 
 ## Pi access point and probe traffic
 
@@ -64,7 +66,7 @@ the receiver's USB serial port:
 
 ```sh
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
   --record captures/pi-ap-csi.jsonl --record-max-mb 64
 ```
 

@@ -2,7 +2,7 @@
 
 **Status:** RuView-fork live lab panel and raw capture path implemented; movement validation is not complete. This is not RuView firmware support for the original ESP32.
 
-**Current status (2026-12-28, amended 15:47 EST):** the single-ESP Pi-access-point stream is live again on `wlan1` and the dashboard reports good CSI quality at 40 frames/s. The 2.4 GHz AP is on channel 6 and the single active client is the receiver ESP32. This verifies the recovered data path, not movement detection. The panel is at `http://<Pi-address>:8766/`. A short local recording is preserved, but its automatic 120-frame startup baseline was not collected under a declared empty-room condition and must not be treated as empty calibration. No controlled movement evaluation has been recorded; no automatic direction decision is enabled.
+**Current status (2026-12-28, amended 23:56 EST):** the one-ESP Pi-access-point stream is live on `wlan1`; the RuView Sensing tab reports good CSI at 40 frames/s. Two systemd units are enabled and running: `ruview-classic-csi.service` and `ruview-pi-probe.service`. Open `http://<Pi-address>:8766/#sensing`. The receiver is selected by a verified USB by-path link for MAC `4c:c3:82:15:79:5c`, avoiding the observed ttyUSB-number swap. This confirms data delivery, not movement detection. The baseline remains uncalibrated until the user confirms the scene is empty. No controlled movement evaluation has been recorded; no automatic direction decision is enabled.
 
 ## Scope and hardware facts
 
@@ -99,7 +99,7 @@ and adds the classic ESP32 receiver to its existing Sensing tab:
 
 ```sh
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
   --record captures/ruview-classic-live.jsonl
 ```
 
@@ -286,3 +286,12 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Safety of interpretation:** the UI calls the trace temporal link change and does not draw a room blip. It labels the classic amplitude feed as separate from RuView pose inference. The Sensing tab continues polling even if Three.js is unavailable; the standard 3D surface is optional and not required for the classic adapter card.
 - **Checks:** Python bytecode compile, JavaScript syntax checks, existing `source-labels.test.mjs`, and `git diff --check` passed. No empty calibration was started and no movement test was run.
 - **Next:** when the user declares the area empty, press the integrated calibration control, then collect separate quiet and walking trials. Do not turn manual labels into automatic location claims without held-out evidence.
+
+### NF-RV-SW-010 — persistent Pi startup for RuView adapter
+
+- **Date/time:** 2026-12-28, approximately 23:55 EST.
+- **State:** installed, enabled, and physically streaming under systemd.
+- **Change:** added `deploy/systemd/ruview-classic-csi.service` and `deploy/systemd/ruview-pi-probe.service`. The adapter service uses the receiver's verified `/dev/serial/by-path/...usb-0:1.1.2.3:1.0-port0` instead of assuming a ttyUSB number, serves RuView's native Sensing UI at port 8766, and records locally with a 64 MiB cap. The sender service waits/retries on the Pi's `wlan1` interface at 40 Hz.
+- **Validation:** `systemd-analyze verify` reported no unit errors; `systemctl enable --now` succeeded for both; both showed `active (running)`; API returned good CSI, 40 Hz, receiver MAC `4cc38215795c`, and IP `10.42.0.156`. RuView UI rendered in Firefox at 1200×395 with the card bottom at y=370.5 and header text `CSI live · pose API offline`. A manual label click before calibration was correctly rejected and briefly colored red; no label was written.
+- **Limit:** the base RuView pose API is not running. This service starts the native RuView frontend and the classic CSI adapter; it does not start Rust pose inference. The currently observed 40 Hz transport is not a motion-detection result.
+- **Next:** verify after a Pi reboot and USB hub re-enumeration; then do an explicitly empty calibration and collect physical held-out movement/control data.

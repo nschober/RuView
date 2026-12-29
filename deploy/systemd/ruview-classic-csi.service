@@ -1,0 +1,21 @@
+[Unit]
+Description=RuView Classic ESP32 CSI adapter
+After=NetworkManager.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kali
+SupplementaryGroups=dialout
+WorkingDirectory=/home/kali/ruview-side-fork
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/kali/ruview-side-fork/tools/classic_esp32_dashboard.py --serial /dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1.2.3:1.0-port0 --bind 0.0.0.0 --http-port 8766 --record /home/kali/experiment-backups/ruview-classic-live.jsonl --record-max-mb 64
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/kali/experiment-backups
+
+[Install]
+WantedBy=multi-user.target

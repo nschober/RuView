@@ -1,0 +1,20 @@
+[Unit]
+Description=RuView Pi Wi-Fi CSI probe sender
+After=NetworkManager.service network-online.target ruview-classic-csi.service
+Wants=network-online.target
+PartOf=ruview-classic-csi.service
+
+[Service]
+Type=simple
+User=kali
+WorkingDirectory=/home/kali/ruview-side-fork
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/kali/ruview-side-fork/tools/pi_wifi_probe_sender.py --interface wlan1 --rate 40
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

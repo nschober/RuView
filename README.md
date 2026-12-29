@@ -11,11 +11,32 @@ An experimental **one-ESP receiver mode** is also available: the Pi sends period
 ```sh
 python3 -m pip install pyserial
 python3 tools/classic_esp32_dashboard.py \
-  --serial /dev/ttyUSB0 --bind 0.0.0.0 --http-port 8766 \
+  --serial /dev/ttyUSB1 --bind 0.0.0.0 --http-port 8766 \
   --record captures/ruview-classic-live.jsonl
 ```
 
 Open `http://<Pi-address>:8766/#sensing` to go directly to the integrated RuView Sensing tab. The dashboard service owns the receiver serial port, so stop any other radar service that already has it open. `0.0.0.0` exposes this unauthenticated research UI on the local network; use `--bind 127.0.0.1` if it should remain on the Pi only.
+
+For Pi startup on boot, install the two supplied systemd units. The receiver
+unit uses the verified USB **by-path** for the ESP32 receiver so a ttyUSB number
+swap does not select the other board:
+
+```sh
+sudo install -m 0644 deploy/systemd/ruview-classic-csi.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/ruview-pi-probe.service /etc/systemd/system/
+sudo install -d -o kali -g kali /home/kali/experiment-backups
+sudo systemctl daemon-reload
+sudo systemctl enable --now ruview-classic-csi.service ruview-pi-probe.service
+```
+
+Check both with:
+
+```sh
+sudo systemctl status ruview-classic-csi.service ruview-pi-probe.service --no-pager
+```
+
+If the ESP boards move to different hub ports, re-identify the receiver MAC
+and update the `ExecStart` serial path before enabling the units.
 
 <p align="center">
   <a href="https://cognitum.one/seed">
