@@ -305,3 +305,24 @@ RuView is the upstream project at https://github.com/ruvnet/ruview. The local ba
 - **Completed verification:** disabled the old `verdant-radar-web.service` without deleting its unit, installed the updated RuView adapter unit on port 8765, and restarted both adapter units. `GET /` returns RuView's `index.html` with an in-page default to `#sensing` (HTTP 200; no HTTP redirect loop). Headless Firefox at 1200×395 opened `http://127.0.0.1:8765/`, ended at `/#sensing`, found no onboarding overlay, showed `CSI LIVE`, `CSI live · pose API offline`, 40.0 Hz, and fit the card through y=370.5. `/api/state` reported good Pi-AP CSI at 40 Hz. The old 8766 port is intentionally no longer served.
 - **Correction to calibration interpretation:** a `POST /api/calibrate` appeared in the service log at 00:32:44, after the restart. The API now reports a ready 120-frame baseline, but no operator statement confirms the scene was empty. Treat it as an unverified baseline, not a validated empty calibration.
 - **Next:** user must confirm the area is empty before clearing/recalibrating, then participate in the controlled movement comparison. The pose API remains offline; do not expect RuView pose inference from this sidecar.
+
+### NF-RV-SW-012 — provide the missing RuView sensing WebSocket
+
+- **Date/time:** 2026-12-29, approximately 00:45–00:50 EST.
+- **State:** implemented and verified.
+- **Failure:** RuView's Sensing service requested `/ws/sensing` from the adapter
+  port and received 404, so the header said the pose backend was offline even
+  while `/api/state` showed live CSI.
+- **Change:** added a WebSocket upgrade handler on the same HTTP port. It sends
+  RuView-shaped JSON frames from the measured CSI snapshot every 500 ms,
+  including `source=esp32-classic-csi`, `source_state=live_unverified`, RSSI,
+  temporal-change-derived features, node health, and the conservative
+  `active/absent` classification. It is a transport bridge; it does not invent
+  phase, pose, or location.
+- **Verification:** Python `websockets` client completed a real handshake to
+  `ws://127.0.0.1:8765/ws/sensing` and received live frames with source,
+  `live_unverified`, and measured RSSI. The HTTP API remained at 40 Hz. The
+  Sensing frontend can now connect to its expected endpoint.
+- **Limit:** this is not RuView's Rust pose WebSocket. The classic ESP32 stream
+  remains amplitude-only and one-link; the bridge exposes measured link
+  features, not pose inference.

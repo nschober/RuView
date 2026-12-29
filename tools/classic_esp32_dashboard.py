@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import hashlib
 import mimetypes
 import os
 from pathlib import Path
 import sys
 import threading
 import time
+import struct
 from urllib.parse import unquote, urlsplit
 
 try:
@@ -24,6 +27,79 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 UI_ROOT = REPO_ROOT / "ui"
 UI = UI_ROOT / "classic-esp32.html"
 REQUIRED_BASELINE = 120
+
+
+def sensing_ws_frame(state: "LiveState") -> dict:
+    snap = state.snapshot()
+    score = snap.get("motion_score")
+    rssi = snap.get("rssi_dbm")
+    changed = snap.get("changed_bins") or 0
+    variance = (float(snap.get("adjacent_change") or 0.0) / 48.0)
+    motion = min(1.0, float(score or 0.0) / 100.0)
+    quality = snap.get("quality")
+    return {
+        "source": "esp32-classic-csi",
+        "source_state": "live_unverified" if quality in {"good", "degraded"} else "unavailable",
+        "timestamp": time.time(),
+        "features": {
+            "mean_rssi": rssi if rssi is not None else -100,
+            "variance": variance,
+            "motion_band_power": motion,
+            "breathing_band_power": 0.0,
+            "spectral_power": float(changed),
+            "dominant_freq_hz": 0.0,
+            "change_points": 1 if snap.get("motion_candidate") else 0,
+        },
+        "classification": {
+            "motion_level": "active" if snap.get("motion_candidate") else "absent",
+            "confidence": motion if score is not None else 0.0,
+        },
+        "nodes": [{"node_id": 0, "rssi_dbm": rssi, "stale": quality == "unavailable"}],
+        "node_features": [{
+            "node_id": 0, "rssi_dbm": rssi if rssi is not None else -100,
+            "stale": quality == "unavailable", "features": {"variance": variance},
+            "classification": {"motion_level": "active" if snap.get("motion_candidate") else "absent",
+                               "confidence": motion if score is not None else 0.0},
+        }],
+    }
+
+
+def websocket_send_json(sock, payload: dict) -> None:
+    data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    header = bytearray([0x81])
+    if len(data) < 126:
+        header.append(len(data))
+    elif len(data) < 65536:
+        header.append(126); header.extend(struct.pack("!H", len(data)))
+    else:
+        header.append(127); header.extend(struct.pack("!Q", len(data)))
+    sock.sendall(bytes(header) + data)
+
+
+def serve_sensing_websocket(handler, state: "LiveState") -> None:
+    key = handler.headers.get("Sec-WebSocket-Key")
+    if not key or handler.headers.get("Upgrade", "").lower() != "websocket":
+        handler.send_error(400, "WebSocket upgrade required")
+        return
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    handler.send_response(101, "Switching Protocols")
+    handler.send_header("Upgrade", "websocket")
+    handler.send_header("Connection", "Upgrade")
+    handler.send_header("Sec-WebSocket-Accept", accept)
+    handler.end_headers()
+    handler.request.settimeout(1.0)
+    try:
+        while True:
+            websocket_send_json(handler.request, sensing_ws_frame(state))
+            try:
+                incoming = handler.request.recv(2)
+                if incoming and incoming[0] & 0x0F == 0x8:
+                    break
+            except TimeoutError:
+                pass
+            time.sleep(0.5)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
 
 
 class LiveState:
@@ -258,12 +334,17 @@ def serial_worker(port: str, state: LiveState, stop: threading.Event):
 
 def handler_for(state: LiveState):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, fmt, *args):
             print("ruview-classic:", fmt % args, file=sys.stderr)
 
         def do_GET(self):
             path = unquote(urlsplit(self.path).path)
             root_route = path == "/"
+            if path == "/ws/sensing":
+                serve_sensing_websocket(self, state)
+                return
             if path in ("/api/state", "/api/classic-esp32/state"):
                 body = json.dumps(state.snapshot(), separators=(",", ":")).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
